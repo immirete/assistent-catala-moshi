@@ -90,6 +90,16 @@ def _launch_warmup(session_id: str, greeting_wav: bytes | None) -> None:
     threading.Thread(target=_warmup_worker, args=(session_id, greeting_wav), daemon=True).start()
 
 
+@app.middleware("http")
+async def no_cache_frontend(request, call_next):
+    """Evita que el navegador servisca JS/CSS vells després d'actualitzar."""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/")
 async def index():
     return FileResponse(ROOT / "frontend" / "index.html")
