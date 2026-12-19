@@ -5,7 +5,13 @@ generar material d'entrenament per a models de veu full-duplex (Moshi,
 LLaMA-Omni) o datasets transcrits a partir de podcasts.
 
 - **Navegador:** captura el micròfon amb `MediaRecorder` (push-to-talk; el botó
-  també interromp la reproducció de l'assistent).
+  també interromp la reproducció de l'assistent). La interfície és un orbe
+  animat tipus HAL 9000 que canvia de color segons l'estat (escoltant, pensant,
+  parlant).
+- **Assistent que obre la conversa:** en crear la sessió tria un **rol**
+  (`roles.json`: prompt de sistema, veu TTS i salutacions) i pronuncia una
+  salutació inicial; alhora escalfa Whisper i Ollama en segon pla perquè el
+  primer torn de l'usuari no pagui la càrrega freda.
 - **FastAPI:** coordina cada intervenció, manté l'historial de la sessió i
   desa els àudios i transcripcions a `recordings/`.
 - **Faster-Whisper:** transcriu l'àudio de l'usuari en català (CPU o CUDA).
@@ -21,6 +27,13 @@ Tot és 100 % local: cap àudio surt de la màquina.
 Verificat de punta a punta en local: gravació → Whisper `medium` (CUDA) →
 Salamandra 7B instruct (Ollama) → Matxa TTS (matxa-web) → WAV de resposta, amb
 exportació posterior al format de `moshi-finetune`.
+
+- Salutació inicial de l'assistent en crear sessió (0,14 s de TTS en calent) i
+  escalfament automàtic de Whisper + Ollama (primer torn d'usuari en ~0,5 s en
+  lloc de ~2,9 s en fred).
+- Interfície d'orbe HAL 9000 amb anells reactius al nivell de veu i colors per
+  estat: blau (escolta), àmbar (pensa), vermell (parla).
+- Rols configurables a `roles.json` (per defecte, acompanyament a persones grans).
 
 ## Arquitectura
 
@@ -113,6 +126,8 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
 |---|---|---|
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | URL del servidor Ollama |
 | `OLLAMA_MODEL` | — | Model de chat (p. ex. `hdnh2006/salamandra-7b-instruct`) |
+| `OLLAMA_KEEP_ALIVE` | `30m` | Temps que Ollama manté el model carregat |
+| `ROLES_FILE` | `roles.json` | Catàleg de rols (prompt, veu i salutacions) |
 | `MATXA_API_URL` | `http://127.0.0.1:5001/synthesize` | Endpoint TTS |
 | `MATXA_API_MODE` | `auto` | `auto` dedueix el protocol de la URL; `tts-api` o `matxa-web` per forçar-lo |
 | `MATXA_LANGUAGE` / `MATXA_VOICE` | `ca-es` / `elia` | Paràmetres del protocol `tts-api` |
@@ -147,7 +162,8 @@ qualsevol altra usa `tts-api`.
 |---|---|---|
 | `GET` | `/` | Interfície web |
 | `GET` | `/api/health` | Estat i configuració resolta (model, mode TTS, Whisper) |
-| `POST` | `/api/sessions` | Crea una sessió de gravació |
+| `GET` | `/api/roles` | Rols disponibles i rol per defecte |
+| `POST` | `/api/sessions` | Cos opcional `{"role_id": "..."}`. Crea la sessió, tria salutació i genera el seu àudio; retorna `greeting_text` i `greeting_audio_url` |
 | `POST` | `/api/turn` | `multipart`: `session_id`, `audio`, `recording_started_at`, `recording_ended_at` |
 | `POST` | `/api/sessions/{id}/events` | Registra events (interrupció, playback… ) |
 | `GET` | `/api/sessions/{id}` | `conversation.json` de la sessió |
@@ -159,13 +175,18 @@ qualsevol altra usa `tts-api`.
 Cada sessió es desa a `recordings/<session_id>/`:
 
 ```text
-metadata.json
-transcripts/conversation.json   # torns, textos, timestamps, events
+metadata.json                   # inclou role {id,label}
+transcripts/conversation.json   # role, greeting, torns, textos, timestamps, events
 audio/
+  assistant_greeting.wav        # salutació inicial (Matxa TTS)
   user_0001.wav                 # 16 kHz mono (canònic per ASR)
   user_0001.webm                # original del navegador
   assistant_0001.wav            # veu de Matxa (22.05 kHz)
 ```
+
+El primer cop que es crea una sessió, un fil en segon pla transcriu la
+salutació amb Whisper i fa una petició mínima a Ollama; el resultat queda com a
+event `warmup` dins `conversation.json` (durades i text reconegut).
 
 ## Exportació a dataset de Moshi
 
@@ -191,6 +212,9 @@ manifest.json                  # timeline de torns, durades i errors d'anotació
   l'anotador instal·lat, passa `--no-annotate` o `--annotator-dir`.
 - `moshi-finetune` només llegeix el text de Ch0 (`keep_main_only=True`), per això
   l'anotador només transcriu el canal esquerre.
+- Si la sessió té salutació inicial (`greeting.audio_wav`), l'exportador la
+  col·loca a Ch0 al principi (amb silenci a Ch1); serveix per entrenar que
+  Moshi prengui la iniciativa. Els torns sense àudio d'assistent s'ometen.
 - Abans d'anotar amb GPU, allibera VRAM (`ollama stop <model>`): l'anotador
   carrega Whisper `large-v3` (l'exportador força `WHISPER_FP16=1`).
 - Els paths del JSONL són relatius al directori del dataset; executa

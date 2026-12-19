@@ -12,6 +12,10 @@ os.environ.setdefault("HF_HOME", str(ROOT / "models" / "huggingface"))
 class Settings:
     ollama_host: str = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "")
+    # Manté el model carregat a Ollama entre torns (evita recàrregues en fred)
+    ollama_keep_alive: str = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+    # Fitxer de rols (prompt de sistema + veu + salutacions inicials)
+    roles_file: Path = ROOT / os.getenv("ROLES_FILE", "roles.json")
     matxa_api_url: str = os.getenv("MATXA_API_URL", "http://127.0.0.1:8001/api/tts")
     # auto: es dedueix de la URL; tts-api: POST JSON -> WAV; matxa-web: Flask /synthesize
     matxa_api_mode: str = os.getenv("MATXA_API_MODE", "auto")

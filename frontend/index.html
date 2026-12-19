@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101827">
+  <meta name="theme-color" content="#08080c">
   <title>Assistent de veu en català</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -15,28 +15,33 @@
     <span id="status" class="status">Connectant…</span>
   </header>
 
-  <section class="intro">
-    <h2>Parlem?</h2>
-    <p>Prem i mantén el botó mentre parles. Quan el deixis anar, l'assistent et respondrà.</p>
-  </section>
-
-  <section class="conversation panel" aria-label="Conversa">
-    <div id="messages" class="messages" aria-live="polite">
-      <div class="empty-state" id="empty">La conversa apareixerà aquí.<br>Prem el micròfon per començar.</div>
-    </div>
+  <section class="stage panel" id="stage" data-state="idle" aria-label="Assistent de veu">
+    <canvas id="orb" role="img" aria-label="Orbe de l'assistent: {estat}"></canvas>
+    <p id="caption" class="caption" aria-live="polite"></p>
     <div class="voice-controls">
       <button id="talk" class="talk-button" type="button" disabled>
         <span class="mic-icon" aria-hidden="true">●</span>
         <span id="talk-label">Preparant micròfon…</span>
       </button>
-      <p id="hint" class="hint">Quan l'assistent parli, prem el mateix botó per fer-lo callar.</p>
+      <p id="hint" class="hint">L'assistent parla primer. Després, mantén premut per respondre.</p>
     </div>
   </section>
 
   <section class="session-bar">
-    <span id="session-label">Sessió no iniciada</span>
+    <label class="role-label" for="role">Rol
+      <select id="role" aria-label="Rol de l'assistent"></select>
+    </label>
     <button id="new-session" class="text-button" type="button">Nova sessió</button>
+    <span id="session-label" class="session-id">Sessió no iniciada</span>
   </section>
+
+  <details class="panel transcript" open>
+    <summary>Conversa</summary>
+    <div id="messages" class="messages" aria-live="polite">
+      <div class="empty-state" id="empty">La conversa apareixerà aquí.</div>
+    </div>
+  </details>
+
   <details class="tech-info">
     <summary>Estat dels serveis</summary>
     <pre id="diagnostics">Comprovant serveis…</pre>

@@ -83,6 +83,28 @@ def test_export_tolerates_missing_assistant_audio(tmp_path):
     assert roles == ["user"]
 
 
+def test_export_includes_greeting_in_ch0(tmp_path):
+    recordings = tmp_path / "recordings"
+    folder = _make_session(recordings, "sess_g", n_turns=1)
+    _write_wav(folder / "audio" / "assistant_greeting.wav", 2.0, 22050)
+    conv_path = folder / "transcripts" / "conversation.json"
+    conv = json.loads(conv_path.read_text(encoding="utf-8"))
+    conv["greeting"] = {"text": "Bon dia!", "audio_wav": "audio/assistant_greeting.wav"}
+    conv_path.write_text(json.dumps(conv), encoding="utf-8")
+    out = tmp_path / "dataset"
+
+    export_sessions(recordings, out, annotate=False)
+
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    timeline = manifest["sessions"][0]["timeline"]
+    assert timeline[0]["turn_id"] == "greeting"
+    assert timeline[0]["role"] == "assistant"
+    assert timeline[0]["start"] == 0.0
+    assert abs(timeline[0]["end"] - 2.0) < 0.05
+    # El torn d'usuari comença després del saludo i de la pausa fixa (0.60 s)
+    assert abs(timeline[1]["start"] - 2.6) < 0.05
+
+
 def test_export_splits_validation(tmp_path):
     recordings = tmp_path / "recordings"
     for name in ("s1", "s2", "s3", "s4"):

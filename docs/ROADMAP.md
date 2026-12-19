@@ -32,6 +32,13 @@ la resta.
 - [x] Exportador Moshi v0 (`scripts/export_moshi.py`): WAV estèreo 24 kHz,
       timeline seqüencial, JSON d'alineaments via `whisper-annotator-ca`,
       `train.jsonl`/`val.jsonl`, `manifest.json` i tests.
+- [x] Rols configurables (`roles.json`): prompt de sistema, veu TTS i
+      salutacions; selector de rol a la UI i persistència a la sessió.
+- [x] L'assistent obre la conversa amb una salutació pròpia (àudio TTS generat
+      en crear la sessió) i escalfa Whisper (transcrivint la salutació) +
+      Ollama en segon pla (event `warmup`).
+- [x] Interfície d'orbe HAL 9000 (canvas 2D + WebAudio) reactiu al nivell de
+      veu, amb estats i colors: blau escolta, àmbar pensa, vermell parla.
 - [x] Documentació (README, ROADMAP) i llicència MIT.
 
 ## Fase 1 — Captura i qualitat de dades (següent)

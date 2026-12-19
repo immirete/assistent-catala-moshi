@@ -1,6 +1,8 @@
 from pathlib import Path
 import asyncio
 import json
+import threading
+import time
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -8,14 +10,27 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
-from .recording import append_event, append_turn, create_session, session_folder, utc_now
-from .services import ask_llm, synthesize, transcribe_audio, tts_mode
+from .recording import (
+    append_event,
+    append_turn,
+    create_session,
+    session_folder,
+    set_greeting,
+    utc_now,
+)
+from .roles import RoleError, default_role_id, get_role, list_roles, pick_greeting
+from .services import ask_llm, synthesize, transcribe_audio, tts_mode, warm_ollama
 
 ROOT = Path(__file__).resolve().parents[1]
-app = FastAPI(title="Assistent de veu en català", version="0.1.0")
+app = FastAPI(title="Assistent de veu en català", version="0.2.0")
 app.mount("/static", StaticFiles(directory=ROOT / "frontend"), name="static")
 # In-memory context is deliberately simple for this first single-user prototype.
 SESSIONS: dict[str, list[dict[str, str]]] = {}
+SESSION_SYSTEM: dict[str, str] = {}
+
+# Estat del terme d'escalfament (Whisper + Ollama): només corre un cop per procés.
+_warm_lock = threading.Lock()
+_warm_state = {"done": False, "running": False}
 
 
 class SessionEvent(BaseModel):
@@ -23,6 +38,48 @@ class SessionEvent(BaseModel):
     turn_id: str
     timestamp: str
     audio_position_seconds: float | None = None
+
+
+class NewSessionRequest(BaseModel):
+    role_id: str | None = None
+
+
+def _warmup_worker(session_id: str, greeting_wav: bytes | None) -> None:
+    """Escalfa Whisper (transcrivint la salutació) i Ollama en segon pla.
+
+    Així el primer torn de l'usuari no paga la càrrega freda dels models.
+    """
+    detail: dict = {"stt_ok": False, "stt_transcript": None, "stt_seconds": None, "llm_seconds": None}
+    try:
+        if greeting_wav:
+            started = time.perf_counter()
+            try:
+                text, _ = transcribe_audio(greeting_wav, ".wav")
+                detail["stt_ok"] = bool(text)
+                detail["stt_transcript"] = text
+            except Exception as exc:
+                detail["stt_error"] = str(exc)[:200]
+            detail["stt_seconds"] = round(time.perf_counter() - started, 3)
+        try:
+            detail["llm_seconds"] = round(warm_ollama(), 3)
+        except Exception as exc:
+            detail["llm_error"] = str(exc)[:200]
+        try:
+            append_event(session_id, {"event_type": "warmup", "turn_id": "greeting", "timestamp": utc_now(), **detail})
+        except Exception:
+            pass
+    finally:
+        with _warm_lock:
+            _warm_state["running"] = False
+            _warm_state["done"] = True
+
+
+def _launch_warmup(session_id: str, greeting_wav: bytes | None) -> None:
+    with _warm_lock:
+        if _warm_state["done"] or _warm_state["running"]:
+            return
+        _warm_state["running"] = True
+    threading.Thread(target=_warmup_worker, args=(session_id, greeting_wav), daemon=True).start()
 
 
 @app.get("/")
@@ -43,11 +100,55 @@ async def health():
     }
 
 
+@app.get("/api/roles")
+async def roles_catalog():
+    try:
+        return {"default": default_role_id(), "roles": list_roles()}
+    except RoleError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @app.post("/api/sessions")
-async def new_session():
-    data = create_session()
-    SESSIONS[data["session_id"]] = []
-    return {"session_id": data["session_id"], "created_at": data["created_at"]}
+async def new_session(request: NewSessionRequest | None = None):
+    try:
+        role = get_role(request.role_id if request else None)
+    except RoleError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data = create_session(role={"id": role["id"], "label": role["label"]})
+    session_id = data["session_id"]
+    SESSIONS[session_id] = []
+    SESSION_SYSTEM[session_id] = role["system_prompt"]
+
+    # L'assistent obre la conversa amb una salutació (àudio si el TTS respon).
+    greeting_text = pick_greeting(role)
+    greeting_info: dict = {"text": greeting_text, "created_at": utc_now()}
+    greeting_audio_url = None
+    greeting_error = None
+    greeting_wav = None
+    try:
+        greeting_wav = await synthesize(
+            greeting_text,
+            speaker_id=role.get("speaker_id"),
+            length_scale=role.get("length_scale"),
+        )
+        (session_folder(session_id) / "audio" / "assistant_greeting.wav").write_bytes(greeting_wav)
+        greeting_audio_url = f"/api/audio/{session_id}/assistant_greeting.wav"
+        greeting_info["audio_wav"] = "audio/assistant_greeting.wav"
+    except Exception as exc:
+        greeting_error = str(exc)
+        greeting_info["tts_error"] = greeting_error
+    set_greeting(session_id, greeting_info)
+    SESSIONS[session_id].append({"role": "assistant", "content": greeting_text})
+    _launch_warmup(session_id, greeting_wav)
+
+    return {
+        "session_id": session_id,
+        "created_at": data["created_at"],
+        "role": {"id": role["id"], "label": role["label"]},
+        "greeting_text": greeting_text,
+        "greeting_audio_url": greeting_audio_url,
+        "greeting_tts_error": greeting_error,
+    }
 
 
 @app.post("/api/turn")
@@ -79,7 +180,9 @@ async def new_turn(
     history = SESSIONS.setdefault(session_id, [])
     history.append({"role": "user", "content": transcript})
     try:
-        answer = await asyncio.to_thread(ask_llm, history)
+        answer = await asyncio.to_thread(
+            ask_llm, history, SESSION_SYSTEM.get(session_id, settings.system_prompt)
+        )
     except Exception as exc:
         history.pop()
         raise HTTPException(status_code=502, detail=f"Error de Salamandra/Ollama: {exc}") from exc

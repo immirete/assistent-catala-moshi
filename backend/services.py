@@ -69,18 +69,36 @@ def transcribe_audio(audio: bytes, suffix: str = ".webm") -> tuple[str, bytes]:
         return transcript, wav_bytes
 
 
-def ask_llm(history: list[dict[str, str]]) -> str:
+def ask_llm(history: list[dict[str, str]], system_prompt: str | None = None) -> str:
     if not settings.ollama_model:
         raise RuntimeError("Falta OLLAMA_MODEL al fitxer .env. Executa ollama list i configura'l.")
+    prompt = system_prompt or settings.system_prompt
     response = ollama_client().chat(
         model=settings.ollama_model,
-        messages=[{"role": "system", "content": settings.system_prompt}, *history[-16:]],
+        messages=[{"role": "system", "content": prompt}, *history[-16:]],
         options={"temperature": 0.7},
+        keep_alive=settings.ollama_keep_alive,
     )
     answer = response["message"]["content"].strip()
     if not answer:
         raise RuntimeError("El model ha retornat una resposta buida.")
     return answer
+
+
+def warm_ollama() -> float:
+    """Carrega el model a Ollama amb una petició mínima; retorna els segons."""
+    import time
+
+    if not settings.ollama_model:
+        return 0.0
+    started = time.perf_counter()
+    ollama_client().chat(
+        model=settings.ollama_model,
+        messages=[{"role": "user", "content": "Hola"}],
+        options={"num_predict": 1},
+        keep_alive=settings.ollama_keep_alive,
+    )
+    return time.perf_counter() - started
 
 
 def tts_mode(cfg: Settings | None = None) -> str:
@@ -127,13 +145,18 @@ async def _synthesize_tts_api(text: str, cfg: Settings) -> bytes:
         return content
 
 
-async def _synthesize_matxa_web(text: str, cfg: Settings) -> bytes:
+async def _synthesize_matxa_web(
+    text: str,
+    cfg: Settings,
+    speaker_id: int | None = None,
+    length_scale: float | None = None,
+) -> bytes:
     payload = {
         "text": text,
-        "speaker_id": str(cfg.matxa_speaker_id),
+        "speaker_id": str(speaker_id if speaker_id is not None else cfg.matxa_speaker_id),
         "n_timesteps": str(cfg.matxa_n_timesteps),
         "temperature": str(cfg.matxa_temperature),
-        "length_scale": str(cfg.matxa_length_scale),
+        "length_scale": str(length_scale if length_scale is not None else cfg.matxa_length_scale),
     }
     base = urlparse(cfg.matxa_api_url)
     audio_base = f"{base.scheme}://{base.netloc}"
@@ -156,8 +179,14 @@ async def _synthesize_matxa_web(text: str, cfg: Settings) -> bytes:
         return _check_wav(audio.content, "Matxa")
 
 
-async def synthesize(text: str) -> bytes:
+async def synthesize(
+    text: str,
+    speaker_id: int | None = None,
+    length_scale: float | None = None,
+) -> bytes:
     mode = tts_mode()
     if mode == "matxa-web":
-        return await _synthesize_matxa_web(text, settings)
+        return await _synthesize_matxa_web(
+            text, settings, speaker_id=speaker_id, length_scale=length_scale
+        )
     return await _synthesize_tts_api(text, settings)

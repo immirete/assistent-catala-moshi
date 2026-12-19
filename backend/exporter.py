@@ -82,6 +82,22 @@ def build_stereo_session(session_dir: Path) -> tuple[np.ndarray, list[dict]]:
         ch_user.append(silence.copy())
         cursor += n / TARGET_SR
 
+    # Salutació inicial de l'assistent (Ch0) sense torn d'usuari previ.
+    greeting = conv.get("greeting") or {}
+    greeting_rel = greeting.get("audio_wav")
+    greeting_path = session_dir / greeting_rel if greeting_rel else None
+    if greeting_path is not None and greeting_path.is_file():
+        greeting_audio = _decode_mono(greeting_path)
+        ch_assistant.append(greeting_audio)
+        ch_user.append(np.zeros_like(greeting_audio))
+        timeline.append({
+            "turn_id": "greeting", "role": "assistant",
+            "start": 0.0, "end": round(len(greeting_audio) / TARGET_SR, 3),
+            "audio": str(greeting_rel),
+        })
+        cursor += len(greeting_audio) / TARGET_SR
+        add_silence(ASSISTANT_GAP_SEC)
+
     for turn in turns:
         turn_id = turn.get("turn_id", "?")
         user_rel = turn.get("user", {}).get("audio_wav_16khz_mono") or turn.get("user", {}).get("audio_raw")

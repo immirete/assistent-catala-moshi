@@ -10,7 +10,7 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def create_session() -> dict:
+def create_session(role: dict | None = None) -> dict:
     settings.recordings_dir.mkdir(parents=True, exist_ok=True)
     session_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ_") + uuid4().hex[:8]
     folder = settings.recordings_dir / session_id
@@ -20,6 +20,8 @@ def create_session() -> dict:
         "session_id": session_id,
         "created_at": utc_now(),
         "language": "ca",
+        "role": role,
+        "greeting": None,
         "speakers": {"user": "user", "assistant": "assistant"},
         "turns": [],
         "events": [],
@@ -27,6 +29,15 @@ def create_session() -> dict:
     save_json(folder / "metadata.json", {k: v for k, v in data.items() if k != "turns"})
     save_json(folder / "transcripts" / "conversation.json", data)
     return data
+
+
+def set_greeting(session_id: str, greeting: dict) -> None:
+    """Desa la salutació inicial de la sessió (text i, si s'ha pogut, àudio)."""
+    folder = session_folder(session_id)
+    path = folder / "transcripts" / "conversation.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["greeting"] = greeting
+    save_json(path, data)
 
 
 def session_folder(session_id: str) -> Path:
