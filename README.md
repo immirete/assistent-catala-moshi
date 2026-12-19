@@ -136,7 +136,7 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
 | `MATXA_N_TIMESTEPS` | `20` | Passos de difusió (qualitat/velocitat) |
 | `MATXA_TEMPERATURE` / `MATXA_LENGTH_SCALE` | `0.7` / `1.0` | Expressivitat i velocitat |
 | `MATXA_TIMEOUT` | `120` | Temps màxim d'espera del TTS (s) |
-| `WHISPER_MODEL` | `base` | `tiny`…`large-v3` (recomanat `medium` a GPU) |
+| `WHISPER_MODEL` | `base` | `tiny`…`large-v3` (recomanat `large-v3` a GPU; `medium` per a proves ràpides) |
 | `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | `cpu` / `int8` | Per CUDA: `cuda` / `float16` |
 | `STT_LANGUAGE` | `ca` | Idioma forçat de Whisper |
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Servidor web |
