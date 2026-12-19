@@ -31,6 +31,7 @@
     <label class="role-label" for="role">Rol
       <select id="role" aria-label="Rol de l'assistent"></select>
     </label>
+    <label class="vad-toggle"><input type="checkbox" id="vad-toggle"> Mans lliures (VAD)</label>
     <button id="new-session" class="text-button" type="button">Nova sessió</button>
     <span id="session-label" class="session-id">Sessió no iniciada</span>
   </section>
@@ -45,6 +46,15 @@
         <select id="engine" aria-label="Motor TTS"></select>
       </label>
       <label class="female-toggle"><input type="checkbox" id="only-female"> Només veus femenines</label>
+      <label class="role-label" for="vad-silence">Silenci fi de torn
+        <select id="vad-silence" aria-label="Silenci per detectar el final de torn">
+          <option value="600">600 ms (àgil)</option>
+          <option value="800">800 ms</option>
+          <option value="1200" selected>1,2 s (equilibrat)</option>
+          <option value="2000">2 s (pausat)</option>
+          <option value="3000">3 s (molt pausat)</option>
+        </select>
+      </label>
     </div>
   </details>
 
@@ -61,6 +71,8 @@
   </details>
   <footer>Els àudios i les transcripcions es desen localment al servidor per preparar dades de conversa.</footer>
 </main>
+<script src="/static/vendor/vad/ort.min.js"></script>
+<script src="/static/vendor/vad/bundle.min.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

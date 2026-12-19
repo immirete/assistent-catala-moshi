@@ -49,9 +49,13 @@ la resta.
 - [ ] **Timeline real**: registrar a `conversation.json` l'instant de cada
       event amb precisió de mostra (o offset dins la pista) per reconstruir
       solapaments reals (barge-in) en lloc de la timeline seqüencial actual.
-- [ ] **Barge-in automàtic (VAD)**: activar gravació mentre l'assistent parla
-      sense prémer el botó, i detectar fi de torn amb VAD configurable
-      (pauses llargues per a persones grans: 1,5-5 s).
+- [x] **VAD opcional al navegador** (Silero ONNX/WASM): mode «mans lliures»
+      amb llindar de silenci configurable (600 ms-3 s), pre-buffer 400 ms i
+      barge-in (interromp l'assistent en detectar veu). Cal mesurar i ajustar
+      els llindars amb veu real (especialment pauses llargues de persones
+      grans) i el comportament amb altaveus vs auriculars.
+- [ ] **VAD en mode sempre-actiu**: eliminar la necessitat del commutador i
+      afinar llindars per veu de persones grans (pausa 2-5 s).
 - [ ] **Mode "interrupcions"**: generar mostres on l'agent (Ch0) interromp
       l'usuari (Ch1): solapament d'1-3 paraules a l'inici del torn de
       l'agent, més mostres de control sense solapament. Marcar-ho al manifest

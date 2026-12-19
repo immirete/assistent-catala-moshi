@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+frontend/vendor/
 models/**
 !models/README.md
 recordings/**

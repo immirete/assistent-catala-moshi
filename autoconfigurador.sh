@@ -217,6 +217,13 @@ WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=2, num_workers
 print("[OK] Whisper carregat")
 PY
 
+step "Descarregant assets del VAD (Silero al navegador)"
+if [[ -f "$ROOT/scripts/fetch_vad_assets.sh" ]]; then
+  bash "$ROOT/scripts/fetch_vad_assets.sh" || warn "No s'han pogut baixar els assets VAD (el mode mans lliures quedarà desactivat)."
+else
+  warn "Falta scripts/fetch_vad_assets.sh"
+fi
+
 step "Detectant el servidor TTS"
 MATXA_URL="$(env_get MATXA_API_URL)"
 if [[ -n "$MATXA_URL" ]] && probe_matxa_ok "$MATXA_URL"; then

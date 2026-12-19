@@ -19,6 +19,11 @@ let voiceCatalog = [];
 let engineCatalog = [];
 let sessionEngineId = null;
 let sessionVoiceId = null;
+let vadInstance = null;
+let vadEnabled = false;
+let vadTurnActive = false;
+let vadSilenceMs = 1200;
+let vadStarting = false;
 
 /* ---------- Àudio: context, analitzadors i nivell ---------- */
 let audioCtx = null;
@@ -186,10 +191,10 @@ function addMessage(role, text) {
 function setButtonState() {
   const button = $('talk');
   if (recording) {
-    button.disabled = false;
+    button.disabled = vadEnabled;
     button.classList.remove('interrupt');
     button.classList.add('recording');
-    $('talk-label').textContent = 'Escoltant… deixa anar per enviar';
+    $('talk-label').textContent = vadEnabled ? 'Escoltant…' : 'Escoltant… deixa anar per enviar';
     setOrbState('listening');
   } else if (currentAudio) {
     button.disabled = false;
@@ -202,6 +207,11 @@ function setButtonState() {
     button.classList.remove('recording', 'interrupt');
     $('talk-label').textContent = 'Pensant…';
     setOrbState('thinking');
+  } else if (vadEnabled) {
+    button.disabled = true;
+    button.classList.remove('recording', 'interrupt');
+    $('talk-label').textContent = 'Mans lliures: parla quan vulguis';
+    setOrbState('idle');
   } else {
     button.disabled = !stream || !sessionId;
     button.classList.remove('recording', 'interrupt');
@@ -384,6 +394,7 @@ function playAudio(url, turnId, text = '') {
 }
 function unlockAndFlush() {
   resumeCtx();
+  if ($('vad-toggle').checked && !vadEnabled) setVadEnabled(true);
   if (pendingGreeting && !recording && !busy && !currentAudio) {
     const pending = pendingGreeting;
     pendingGreeting = null;
@@ -409,7 +420,7 @@ function logEvent(eventType, turnId, audioPosition = null) {
   }).catch(() => {});
 }
 function startRecording() {
-  if (recording || !stream || !sessionId || (busy && !currentAudio)) return;
+  if (vadEnabled || recording || !stream || !sessionId || (busy && !currentAudio)) return;
   resumeCtx();
   // Barge-in manual: aturem la reproducció abans d'obrir el torn de gravació.
   if (currentAudio) {
@@ -457,9 +468,13 @@ async function sendRecording() {
     setButtonState();
     return;
   }
+  const ext = audioMime.includes('ogg') ? 'ogg' : audioMime.includes('mp4') ? 'm4a' : 'webm';
+  await sendAudioBlob(blob, ext);
+}
+
+async function sendAudioBlob(blob, ext) {
   busy = true;
   setButtonState();
-  const ext = audioMime.includes('ogg') ? 'ogg' : audioMime.includes('mp4') ? 'm4a' : 'webm';
   const form = new FormData();
   form.append('session_id', sessionId);
   form.append('recording_started_at', recordingStartedAt || new Date().toISOString());
@@ -488,6 +503,141 @@ async function sendRecording() {
   }
 }
 
+/* ---------- VAD (mans lliures, Silero al navegador) ---------- */
+function encodeWavPcm16(samples, sampleRate = 16000) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+function handleVadSpeechStart() {
+  if (!vadEnabled || busy) return;
+  resumeCtx();
+  if (currentAudio) {
+    const playing = currentAudio;
+    const interruptedTurn = currentPlayingTurn;
+    currentAudio = null;
+    currentPlayingTurn = null;
+    if (interruptedTurn) logEvent('assistant_interrupted', interruptedTurn, playing.currentTime);
+    playing.pause();
+    playing.currentTime = 0;
+  }
+  pendingGreeting = null;
+  vadTurnActive = true;
+  recording = true;
+  recordingStartedAt = new Date().toISOString();
+  status('Escoltant', 'busy');
+  setCaption('Escoltant…');
+  setButtonState();
+}
+
+function handleVadMisfire() {
+  if (!vadTurnActive) return;
+  vadTurnActive = false;
+  recording = false;
+  status('Preparat', 'ready');
+  setCaption('');
+  setButtonState();
+}
+
+async function handleVadSpeechEnd(audio) {
+  if (!vadTurnActive) return;
+  vadTurnActive = false;
+  recording = false;
+  window.recordingEndedAt = new Date().toISOString();
+  if (!audio || audio.length < 1600) {
+    status('Àudio massa curt');
+    setCaption('');
+    setButtonState();
+    return;
+  }
+  const blob = encodeWavPcm16(audio, 16000);
+  setCaption('Pensant…');
+  status('Pensant…', 'busy');
+  await sendAudioBlob(blob, 'wav');
+}
+
+async function ensureVad() {
+  if (vadInstance) return vadInstance;
+  if (!window.vad || !window.ort) throw new Error('falten els assets VAD (executa ./scripts/fetch_vad_assets.sh)');
+  if (vadStarting) return null;
+  vadStarting = true;
+  try {
+    vadInstance = await window.vad.MicVAD.new({
+      model: 'v5',
+      baseAssetPath: '/static/vendor/vad/',
+      onnxWASMBasePath: '/static/vendor/vad/',
+      getStream: async () => stream,
+      pauseStream: async () => {},
+      resumeStream: async () => stream,
+      redemptionMs: vadSilenceMs,
+      minSpeechMs: 250,
+      preSpeechPadMs: 400,
+      positiveSpeechThreshold: 0.4,
+      negativeSpeechThreshold: 0.3,
+      onSpeechStart: handleVadSpeechStart,
+      onSpeechEnd: handleVadSpeechEnd,
+      onVADMisfire: handleVadMisfire,
+    });
+    return vadInstance;
+  } finally {
+    vadStarting = false;
+  }
+}
+
+async function setVadEnabled(enabled) {
+  const toggle = $('vad-toggle');
+  if (enabled) {
+    try {
+      status('Carregant VAD…', 'busy');
+      const instance = await ensureVad();
+      if (!instance) return;
+      await instance.start();
+      vadEnabled = true;
+      localStorage.setItem('assistant_vad', '1');
+      $('hint').textContent = 'Mans lliures actiu: parla normalment. Si l’assistent parla, començar a parlar l’interromp (millor amb auriculars).';
+      status('Preparat', 'ready');
+    } catch (error) {
+      vadEnabled = false;
+      toggle.checked = false;
+      $('hint').textContent = `No s’ha pogut iniciar el VAD: ${error.message}`;
+      status('VAD no disponible');
+    }
+  } else {
+    vadEnabled = false;
+    vadTurnActive = false;
+    recording = false;
+    localStorage.setItem('assistant_vad', '0');
+    if (vadInstance) {
+      try { await vadInstance.pause(); } catch (_) {}
+    }
+    $('hint').textContent = 'Mantén premut per parlar. Si l’assistent parla, el botó també l’interromp.';
+    status('Preparat', 'ready');
+  }
+  setButtonState();
+}
+
 /* ---------- Inici ---------- */
 async function setup() {
   try {
@@ -507,6 +657,13 @@ async function setup() {
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     setupMicAnalyser(stream);
+    const savedSilence = parseInt(localStorage.getItem('assistant_vad_silence') || '1200', 10);
+    if ([...$('vad-silence').options].some(o => Number(o.value) === savedSilence)) $('vad-silence').value = String(savedSilence);
+    vadSilenceMs = savedSilence || 1200;
+    const vadAvailable = !!(window.vad && window.ort);
+    $('vad-toggle').disabled = !vadAvailable;
+    if (!vadAvailable) $('vad-toggle').title = 'Falten els assets VAD: executa ./scripts/fetch_vad_assets.sh';
+    if (vadAvailable && localStorage.getItem('assistant_vad') === '1') $('vad-toggle').checked = true;
     status('Preparat', 'ready');
     $('hint').textContent = 'Mantén premut per parlar. Si l’assistent parla, el botó també l’interromp.';
     setButtonState();
@@ -539,7 +696,8 @@ document.addEventListener('pointerdown', unlockAndFlush, { once: true });
 document.addEventListener('keydown', unlockAndFlush, { once: true });
 
 async function newSessionFlow(message = 'Nova sessió preparada') {
-  if (recording) stopRecording();
+  if (vadEnabled) { vadTurnActive = false; recording = false; }
+  else if (recording) stopRecording();
   if (currentAudio) {
     const playing = currentAudio;
     if (currentPlayingTurn) logEvent('assistant_playback_stopped_for_new_session', currentPlayingTurn, playing.currentTime);
@@ -569,6 +727,16 @@ $('engine').addEventListener('change', async () => {
 });
 $('role').addEventListener('change', () => {
   $('hint').textContent = 'Rol canviat: prem «Nova sessió» per aplicar-lo.';
+});
+$('vad-toggle').addEventListener('change', () => setVadEnabled($('vad-toggle').checked));
+$('vad-silence').addEventListener('change', () => {
+  vadSilenceMs = parseInt($('vad-silence').value, 10) || 1200;
+  localStorage.setItem('assistant_vad_silence', String(vadSilenceMs));
+  if (vadInstance) {
+    try { vadInstance.setOptions({ redemptionMs: vadSilenceMs }); }
+    catch (error) { $('hint').textContent = `No s’ha pogut aplicar el llindar: ${error.message}`; }
+  }
+  $('hint').textContent = `Silenci fi de torn: ${(vadSilenceMs / 1000).toFixed(1).replace('.', ',')} s.`;
 });
 
 window.addEventListener('beforeunload', () => {

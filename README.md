@@ -8,6 +8,11 @@ LLaMA-Omni) o datasets transcrits a partir de podcasts.
   també interromp la reproducció de l'assistent). La interfície és un orbe
   animat tipus HAL 9000 que canvia de color segons l'estat (escoltant, pensant,
   parlant).
+- **Mode mans lliures (VAD opcional):** amb un commutador, el VAD Silero
+  (ONNX/WASM al navegador, 100 % local) detecta l'inici i el final de torn sense
+  prémer el botó, amb llindar de silenci configurable (600 ms a 3 s), i fa de
+  *barge-in*: si l'assistent parla i comences a parlar, atura la reproducció i
+  grava. Desactivat per defecte; el push-to-talk continua sent el mode normal.
 - **Assistent que obre la conversa:** en crear la sessió tria un **rol**
   (`roles.json`: prompt de sistema, veu TTS i salutacions) i pronuncia una
   salutació inicial; alhora escalfa Whisper i Ollama en segon pla perquè el
@@ -84,6 +89,8 @@ L'instal·lador:
 6. Si poses `WHISPER_DEVICE=cuda` al `.env` (o passes `--with-cuda`) instal·la
    les llibreries CUDA al venv (`nvidia-cublas-cu12` + `nvidia-cudnn-cu12`,
    ~1,3 GB).
+7. Baixa els assets del VAD Silero al navegador a `frontend/vendor/vad/`
+   (~14 MB; `scripts/fetch_vad_assets.sh`).
 
 Ordres útils:
 
@@ -102,6 +109,23 @@ ollama serve                               # o el servei que tinguis
 ollama list                                # ha d'aparèixer el model configurat
 ~/matxa-tts/matxa-web.sh 5001              # si uses el Flask local de Matxa
 ```
+
+## Mode mans lliures (VAD)
+
+- Commutador «Mans lliures (VAD)» a la barra de sessió; queda desat al navegador.
+- Vehicle: `@ricky0123/vad-web` + Silero VAD v5 (ONNX) + ONNX Runtime Web, tot
+  servit des de `/static/vendor/vad/` (cap petició a Internet en ús normal).
+  Els assets (~14 MB, ignorats per git) es baixen amb
+  `scripts/fetch_vad_assets.sh`, pas que fa també `autoconfigurador.sh`.
+- Llindar «Silenci fi de torn» dins «Veu i motor»: 600 ms, 800 ms, 1,2 s
+  (per defecte), 2 s o 3 s. Es pot canviar en calent.
+- En mode VAD el botó de push-to-talk es desactiva; per tornar-hi, desactiva el
+  commutador.
+- Pre-buffer de 400 ms per no tallar l'inici de la frase; àudio enviat com a WAV
+  16 kHz mono (mateix `/api/turn`).
+- **Advertiment:** amb altaveus oberts el micròfon pot captar la veu de
+  l'assistent i autointerrompre'l; per al barge-in fes servir auriculars. Si no,
+  desactiva el mode mans lliures.
 
 ## Execució
 
