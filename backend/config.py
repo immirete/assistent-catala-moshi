@@ -16,6 +16,8 @@ class Settings:
     ollama_keep_alive: str = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
     # Fitxer de rols (prompt de sistema + veu + salutacions inicials)
     roles_file: Path = ROOT / os.getenv("ROLES_FILE", "roles.json")
+    # Catàleg de veus i motors TTS
+    voices_file: Path = ROOT / os.getenv("VOICES_FILE", "voices.json")
     matxa_api_url: str = os.getenv("MATXA_API_URL", "http://127.0.0.1:8001/api/tts")
     # auto: es dedueix de la URL; tts-api: POST JSON -> WAV; matxa-web: Flask /synthesize
     matxa_api_mode: str = os.getenv("MATXA_API_MODE", "auto")

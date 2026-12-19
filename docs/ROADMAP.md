@@ -37,6 +37,9 @@ la resta.
 - [x] L'assistent obre la conversa amb una salutació pròpia (àudio TTS generat
       en crear la sessió) i escalfa Whisper (transcrivint la salutació) +
       Ollama en segon pla (event `warmup`).
+- [x] Selector de veu (16 veus de Matxa, agrupades per gènere/accent, filtre
+      de veus femenines, canvi en calent) i de motor TTS (`voices.json`,
+      `/api/voices`, `/api/sessions/{id}/voice`).
 - [x] Interfície d'orbe HAL 9000 (canvas 2D + WebAudio) reactiu al nivell de
       veu, amb estats i colors: blau escolta, àmbar pensa, vermell parla.
 - [x] Documentació (README, ROADMAP) i llicència MIT.

@@ -123,7 +123,7 @@ def _check_wav(content: bytes, source: str) -> bytes:
     return content
 
 
-async def _synthesize_tts_api(text: str, cfg: Settings) -> bytes:
+async def _synthesize_tts_api(text: str, cfg: Settings, url: str | None = None) -> bytes:
     payload = {
         "language": cfg.matxa_language,
         "voice": cfg.matxa_voice,
@@ -131,8 +131,9 @@ async def _synthesize_tts_api(text: str, cfg: Settings) -> bytes:
         "text": text,
     }
     headers = {"Accept": "audio/wav, application/octet-stream, */*"}
+    target = url or cfg.matxa_api_url
     async with httpx.AsyncClient(timeout=cfg.matxa_timeout) as client:
-        response = await client.post(cfg.matxa_api_url, json=payload, headers=headers)
+        response = await client.post(target, json=payload, headers=headers)
         if response.is_error:
             raise RuntimeError(f"Matxa HTTP {response.status_code}: {response.text[:1200]}")
         content = response.content
@@ -150,6 +151,7 @@ async def _synthesize_matxa_web(
     cfg: Settings,
     speaker_id: int | None = None,
     length_scale: float | None = None,
+    url: str | None = None,
 ) -> bytes:
     payload = {
         "text": text,
@@ -158,10 +160,11 @@ async def _synthesize_matxa_web(
         "temperature": str(cfg.matxa_temperature),
         "length_scale": str(length_scale if length_scale is not None else cfg.matxa_length_scale),
     }
-    base = urlparse(cfg.matxa_api_url)
+    target = url or cfg.matxa_api_url
+    base = urlparse(target)
     audio_base = f"{base.scheme}://{base.netloc}"
     async with httpx.AsyncClient(timeout=cfg.matxa_timeout) as client:
-        response = await client.post(cfg.matxa_api_url, data=payload)
+        response = await client.post(target, data=payload)
         if response.is_error:
             raise RuntimeError(f"Matxa HTTP {response.status_code}: {response.text[:1200]}")
         try:
@@ -183,10 +186,14 @@ async def synthesize(
     text: str,
     speaker_id: int | None = None,
     length_scale: float | None = None,
+    engine: dict | None = None,
 ) -> bytes:
-    mode = tts_mode()
+    """Sintetitza text amb la veu/motor indicats (o els valors del .env)."""
+    engine = engine or {}
+    mode = engine.get("mode") or tts_mode()
+    url = engine.get("url")
     if mode == "matxa-web":
         return await _synthesize_matxa_web(
-            text, settings, speaker_id=speaker_id, length_scale=length_scale
+            text, settings, speaker_id=speaker_id, length_scale=length_scale, url=url
         )
-    return await _synthesize_tts_api(text, settings)
+    return await _synthesize_tts_api(text, settings, url=url)

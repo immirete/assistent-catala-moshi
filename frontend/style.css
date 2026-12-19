@@ -64,6 +64,8 @@ body{
 select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:.86rem}
 .text-button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:7px 12px;font-size:.84rem;cursor:pointer}
 .text-button:hover{border-color:#3a4152}
+.female-toggle{display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);cursor:pointer}
+select optgroup{color:var(--muted);font-style:normal}
 .session-id{margin-left:auto;font-size:.74rem;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 /* ---------- Conversa ---------- */
 .transcript{padding:0}

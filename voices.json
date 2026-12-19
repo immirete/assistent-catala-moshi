@@ -1,0 +1,31 @@
+{
+  "engines": [
+    {
+      "id": "matxa-multiaccent",
+      "label": "Matxa TTS v2 multiaccent + alVoCat 22 kHz",
+      "mode": "matxa-web",
+      "url": "http://127.0.0.1:5001/synthesize",
+      "model": "langtech-veu/gramatxa-tts-ca-multiaccent",
+      "vocoder": "projecte-aina/alvocat-vocos-22khz",
+      "license": "non-commercial research (custom-ro-nc-openrail-m)"
+    }
+  ],
+  "voices": [
+    {"id": "olga",  "label": "Olga",  "gender": "F", "accent": "balear",         "speaker_id": 0,  "engine": "matxa-multiaccent"},
+    {"id": "quim",  "label": "Quim",  "gender": "M", "accent": "balear",         "speaker_id": 1,  "engine": "matxa-multiaccent"},
+    {"id": "elia",  "label": "Elia",  "gender": "F", "accent": "central",        "speaker_id": 2,  "engine": "matxa-multiaccent"},
+    {"id": "grau",  "label": "Grau",  "gender": "M", "accent": "central",        "speaker_id": 3,  "engine": "matxa-multiaccent"},
+    {"id": "emma",  "label": "Emma",  "gender": "F", "accent": "nord-occidental","speaker_id": 4,  "engine": "matxa-multiaccent"},
+    {"id": "pere",  "label": "Pere",  "gender": "M", "accent": "nord-occidental","speaker_id": 5,  "engine": "matxa-multiaccent"},
+    {"id": "gina",  "label": "Gina",  "gender": "F", "accent": "valencià",       "speaker_id": 6,  "engine": "matxa-multiaccent"},
+    {"id": "lluc",  "label": "Lluc",  "gender": "M", "accent": "valencià",       "speaker_id": 7,  "engine": "matxa-multiaccent"},
+    {"id": "arnau", "label": "Arnau", "gender": "M", "accent": "valencià",       "speaker_id": 8,  "engine": "matxa-multiaccent"},
+    {"id": "berta", "label": "Berta", "gender": "F", "accent": "valencià",       "speaker_id": 9,  "engine": "matxa-multiaccent"},
+    {"id": "bm",    "label": "BM",    "gender": "?", "accent": "en-veu-alta",    "speaker_id": 10, "engine": "matxa-multiaccent"},
+    {"id": "cf",    "label": "CF",    "gender": "?", "accent": "en-veu-alta",    "speaker_id": 11, "engine": "matxa-multiaccent"},
+    {"id": "cm",    "label": "CM",    "gender": "?", "accent": "en-veu-alta",    "speaker_id": 12, "engine": "matxa-multiaccent"},
+    {"id": "estel", "label": "Estel", "gender": "?", "accent": "nord-occidental","speaker_id": 13, "engine": "matxa-multiaccent"},
+    {"id": "laura", "label": "Laura", "gender": "F", "accent": "septentrional",  "speaker_id": 14, "engine": "matxa-multiaccent"},
+    {"id": "jordi", "label": "Jordi", "gender": "M", "accent": "septentrional",  "speaker_id": 15, "engine": "matxa-multiaccent"}
+  ]
+}

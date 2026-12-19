@@ -128,6 +128,7 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
 | `OLLAMA_MODEL` | — | Model de chat (p. ex. `hdnh2006/salamandra-7b-instruct`) |
 | `OLLAMA_KEEP_ALIVE` | `30m` | Temps que Ollama manté el model carregat |
 | `ROLES_FILE` | `roles.json` | Catàleg de rols (prompt, veu i salutacions) |
+| `VOICES_FILE` | `voices.json` | Catàleg de veus i motors TTS |
 | `MATXA_API_URL` | `http://127.0.0.1:5001/synthesize` | Endpoint TTS |
 | `MATXA_API_MODE` | `auto` | `auto` dedueix el protocol de la URL; `tts-api` o `matxa-web` per forçar-lo |
 | `MATXA_LANGUAGE` / `MATXA_VOICE` | `ca-es` / `elia` | Paràmetres del protocol `tts-api` |
@@ -141,6 +142,19 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Servidor web |
 | `RECORDINGS_DIR` | `recordings` | Directori de gravacions |
 | `SYSTEM_PROMPT` | (català proper) | Prompt de sistema de l'assistent |
+
+### Veus i motors (`voices.json`)
+
+- `voices`: 16 veus de Matxa v2 multiaccent amb `speaker_id`, gènere (`F`/`M`/`?`) i
+  accent (Olga, Quim, Elia, Grau, Emma, Pere, Gina, Lluc, Arnau, Berta, BM, CF,
+  CM, Estel, Laura, Jordi). La UI les agrupa per gènere i té filtre «Només veus
+  femenines»; la tria es desa a `localStorage` i es pot canviar en calent
+  (afecta la següent resposta, queda a `conversation.json`).
+- `engines`: motors TTS disponibles (mode `matxa-web` o `tts-api`, URL i
+  model/vocoder informatius). Per afegir un motor nou n'hi ha prou amb tenir un
+  altre servidor TTS en marxa i declarar-lo a `voices.json` (les seves veus
+  apunten a l'`engine`); el desplegable «Motor» de la UI crearà una sessió nova
+  amb el motor triat.
 
 ### Models TTS suportats
 
@@ -163,7 +177,9 @@ qualsevol altra usa `tts-api`.
 | `GET` | `/` | Interfície web |
 | `GET` | `/api/health` | Estat i configuració resolta (model, mode TTS, Whisper) |
 | `GET` | `/api/roles` | Rols disponibles i rol per defecte |
-| `POST` | `/api/sessions` | Cos opcional `{"role_id": "..."}`. Crea la sessió, tria salutació i genera el seu àudio; retorna `greeting_text` i `greeting_audio_url` |
+| `GET` | `/api/voices` | Catàleg de veus i motors TTS; filtre opcional `?gender=F` |
+| `POST` | `/api/sessions` | Cos opcional `{"role_id", "voice_id", "engine_id"}`. Crea la sessió, tria salutació i genera el seu àudio; retorna `greeting_text`, `greeting_audio_url`, `voice` i `engine` |
+| `POST` | `/api/sessions/{id}/voice` | Canvia la veu de la sessió en calent (`{"voice_id": "gina"}`); s'aplica al següent torn |
 | `POST` | `/api/turn` | `multipart`: `session_id`, `audio`, `recording_started_at`, `recording_ended_at` |
 | `POST` | `/api/sessions/{id}/events` | Registra events (interrupció, playback… ) |
 | `GET` | `/api/sessions/{id}` | `conversation.json` de la sessió |

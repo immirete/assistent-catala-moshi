@@ -20,6 +20,7 @@ from .recording import (
 )
 from .roles import RoleError, default_role_id, get_role, list_roles, pick_greeting
 from .services import ask_llm, synthesize, transcribe_audio, tts_mode, warm_ollama
+from .voices import VoiceError, list_engines, list_voices, resolve_voice
 
 ROOT = Path(__file__).resolve().parents[1]
 app = FastAPI(title="Assistent de veu en català", version="0.2.0")
@@ -27,6 +28,7 @@ app.mount("/static", StaticFiles(directory=ROOT / "frontend"), name="static")
 # In-memory context is deliberately simple for this first single-user prototype.
 SESSIONS: dict[str, list[dict[str, str]]] = {}
 SESSION_SYSTEM: dict[str, str] = {}
+SESSION_TTS: dict[str, dict] = {}
 
 # Estat del terme d'escalfament (Whisper + Ollama): només corre un cop per procés.
 _warm_lock = threading.Lock()
@@ -42,6 +44,12 @@ class SessionEvent(BaseModel):
 
 class NewSessionRequest(BaseModel):
     role_id: str | None = None
+    voice_id: str | None = None
+    engine_id: str | None = None
+
+
+class VoiceRequest(BaseModel):
+    voice_id: str
 
 
 def _warmup_worker(session_id: str, greeting_wav: bytes | None) -> None:
@@ -108,28 +116,52 @@ async def roles_catalog():
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@app.get("/api/voices")
+async def voices_catalog(gender: str | None = None):
+    try:
+        return {"engines": list_engines(), "voices": list_voices(gender=gender)}
+    except VoiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @app.post("/api/sessions")
 async def new_session(request: NewSessionRequest | None = None):
     try:
         role = get_role(request.role_id if request else None)
-    except RoleError as exc:
+        voice, engine = resolve_voice(
+            request.voice_id if request else None,
+            role,
+            request.engine_id if request else None,
+        )
+    except (RoleError, VoiceError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    data = create_session(role={"id": role["id"], "label": role["label"]})
+    length_scale = role.get("length_scale")
+    data = create_session(
+        role={"id": role["id"], "label": role["label"]},
+        voice={"id": voice["id"], "label": voice["label"], "speaker_id": voice["speaker_id"], "engine": engine["id"]},
+    )
     session_id = data["session_id"]
     SESSIONS[session_id] = []
     SESSION_SYSTEM[session_id] = role["system_prompt"]
+    SESSION_TTS[session_id] = {
+        "voice": voice, "engine": engine, "length_scale": length_scale,
+    }
 
     # L'assistent obre la conversa amb una salutació (àudio si el TTS respon).
     greeting_text = pick_greeting(role)
-    greeting_info: dict = {"text": greeting_text, "created_at": utc_now()}
+    greeting_info: dict = {
+        "text": greeting_text, "created_at": utc_now(),
+        "voice_id": voice["id"], "engine_id": engine["id"],
+    }
     greeting_audio_url = None
     greeting_error = None
     greeting_wav = None
     try:
         greeting_wav = await synthesize(
             greeting_text,
-            speaker_id=role.get("speaker_id"),
-            length_scale=role.get("length_scale"),
+            speaker_id=voice["speaker_id"],
+            length_scale=length_scale,
+            engine=engine,
         )
         (session_folder(session_id) / "audio" / "assistant_greeting.wav").write_bytes(greeting_wav)
         greeting_audio_url = f"/api/audio/{session_id}/assistant_greeting.wav"
@@ -145,10 +177,33 @@ async def new_session(request: NewSessionRequest | None = None):
         "session_id": session_id,
         "created_at": data["created_at"],
         "role": {"id": role["id"], "label": role["label"]},
+        "voice": {"id": voice["id"], "label": voice["label"], "speaker_id": voice["speaker_id"]},
+        "engine": {"id": engine["id"], "label": engine["label"]},
         "greeting_text": greeting_text,
         "greeting_audio_url": greeting_audio_url,
         "greeting_tts_error": greeting_error,
     }
+
+
+@app.post("/api/sessions/{session_id}/voice")
+async def change_voice(session_id: str, request: VoiceRequest):
+    try:
+        folder = session_folder(session_id)
+        voice = resolve_voice(request.voice_id, None, None)[0]
+    except (ValueError, FileNotFoundError, VoiceError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    current = SESSION_TTS.get(session_id, {"length_scale": None, "engine": None})
+    engine = current.get("engine") or resolve_voice(voice["id"], None, None)[1]
+    SESSION_TTS[session_id] = {
+        "voice": voice, "engine": engine, "length_scale": current.get("length_scale"),
+    }
+    import json as _json  # persistència a la sessió
+    conv_path = folder / "transcripts" / "conversation.json"
+    if conv_path.is_file():
+        data = _json.loads(conv_path.read_text(encoding="utf-8"))
+        data["voice"] = {"id": voice["id"], "label": voice["label"], "speaker_id": voice["speaker_id"], "engine": engine["id"]}
+        conv_path.write_text(_json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"session_id": session_id, "voice": {"id": voice["id"], "label": voice["label"], "speaker_id": voice["speaker_id"]}}
 
 
 @app.post("/api/turn")
@@ -197,7 +252,14 @@ async def new_turn(
     assistant_audio_url = None
     tts_error = None
     try:
-        assistant_wav = await synthesize(answer)
+        tts = SESSION_TTS.get(session_id, {})
+        voice = tts.get("voice") or {}
+        assistant_wav = await synthesize(
+            answer,
+            speaker_id=voice.get("speaker_id"),
+            length_scale=tts.get("length_scale"),
+            engine=tts.get("engine"),
+        )
         (audio_dir / f"assistant_{turn_id}.wav").write_bytes(assistant_wav)
         assistant_audio_url = f"/api/audio/{session_id}/assistant_{turn_id}.wav"
     except Exception as exc:

@@ -10,7 +10,7 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def create_session(role: dict | None = None) -> dict:
+def create_session(role: dict | None = None, voice: dict | None = None) -> dict:
     settings.recordings_dir.mkdir(parents=True, exist_ok=True)
     session_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ_") + uuid4().hex[:8]
     folder = settings.recordings_dir / session_id
@@ -21,6 +21,7 @@ def create_session(role: dict | None = None) -> dict:
         "created_at": utc_now(),
         "language": "ca",
         "role": role,
+        "voice": voice,
         "greeting": None,
         "speakers": {"user": "user", "assistant": "assistant"},
         "turns": [],

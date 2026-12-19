@@ -15,6 +15,10 @@ let currentPlayingTurn = null;
 let lastSpokenText = '';
 let pendingGreeting = null;
 let orbState = 'idle';
+let voiceCatalog = [];
+let engineCatalog = [];
+let sessionEngineId = null;
+let sessionVoiceId = null;
 
 /* ---------- Àudio: context, analitzadors i nivell ---------- */
 let audioCtx = null;
@@ -221,17 +225,92 @@ async function loadRoles() {
     select.append(option);
   }
 }
+function populateVoices(selectedId = null) {
+  const select = $('voice');
+  const onlyFemale = $('only-female').checked;
+  const keep = selectedId || select.value || localStorage.getItem('assistant_voice') || null;
+  const groups = [
+    { key: 'F', label: 'Veus femenines' },
+    { key: 'M', label: 'Veus masculines' },
+    { key: '?', label: 'Altres veus' },
+  ];
+  select.innerHTML = '';
+  for (const group of groups) {
+    if (onlyFemale && group.key !== 'F') continue;
+    const voices = voiceCatalog.filter(v => (v.gender || '?') === group.key);
+    if (!voices.length) continue;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.label;
+    for (const v of voices) {
+      const option = document.createElement('option');
+      option.value = v.id;
+      option.textContent = v.accent ? `${v.label} · ${v.accent}` : v.label;
+      optgroup.append(option);
+    }
+    select.append(optgroup);
+  }
+  if (keep && [...select.options].some(o => o.value === keep)) {
+    select.value = keep;
+  } else {
+    const preferred = voiceCatalog.find(v => v.id === 'elia');
+    select.value = preferred ? preferred.id : (select.options[0]?.value || '');
+  }
+}
+async function loadVoices() {
+  const response = await fetch('/api/voices');
+  if (!response.ok) throw new Error('No s’han pogut carregar les veus');
+  const data = await response.json();
+  voiceCatalog = data.voices || [];
+  engineCatalog = data.engines || [];
+  const engineSelect = $('engine');
+  engineSelect.innerHTML = '';
+  for (const engine of engineCatalog) {
+    const option = document.createElement('option');
+    option.value = engine.id;
+    option.textContent = engine.label;
+    engineSelect.append(option);
+  }
+  populateVoices();
+}
+async function changeVoice() {
+  const voiceId = $('voice').value;
+  localStorage.setItem('assistant_voice', voiceId);
+  if (!sessionId || !voiceId || voiceId === sessionVoiceId) return;
+  try {
+    const response = await fetch(`/api/sessions/${sessionId}/voice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice_id: voiceId }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || 'No s’ha pogut canviar la veu');
+    sessionVoiceId = data.voice.id;
+    const label = $('voice').selectedOptions[0]?.textContent || voiceId;
+    $('hint').textContent = `Veu canviada a ${label}. S’aplicarà a la propera resposta de l’assistent.`;
+  } catch (error) {
+    status(`Error canviant la veu: ${error.message}`);
+  }
+}
 async function createSession() {
   const roleId = $('role').value || null;
+  const voiceId = $('voice').value || null;
+  const engineId = $('engine').value || null;
   const response = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ role_id: roleId }),
+    body: JSON.stringify({ role_id: roleId, voice_id: voiceId, engine_id: engineId }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || 'Error creant la sessió');
   sessionId = data.session_id;
-  $('session-label').textContent = `Sessió ${sessionId} · ${data.role ? data.role.label : ''}`;
+  sessionEngineId = data.engine ? data.engine.id : null;
+  sessionVoiceId = data.voice ? data.voice.id : null;
+  if (sessionVoiceId) {
+    localStorage.setItem('assistant_voice', sessionVoiceId);
+    populateVoices(sessionVoiceId);
+  }
+  const voiceLabel = data.voice ? ` · ${data.voice.label}` : '';
+  $('session-label').textContent = `Sessió ${sessionId} · ${data.role ? data.role.label : ''}${voiceLabel}`;
   $('messages').innerHTML = '';
   addMessage('assistant', data.greeting_text);
   setCaption(data.greeting_text);
@@ -418,6 +497,7 @@ async function setup() {
     const [health] = await Promise.all([
       fetch('/api/health').then(r => r.json()),
       loadRoles(),
+      loadVoices(),
     ]);
     $('diagnostics').textContent =
       `Ollama: ${health.ollama_model_configured ? health.ollama_model : 'no configurat'}\n` +
@@ -458,7 +538,7 @@ button.addEventListener('lostpointercapture', () => { if (pointerHeld) { pointer
 document.addEventListener('pointerdown', unlockAndFlush, { once: true });
 document.addEventListener('keydown', unlockAndFlush, { once: true });
 
-$('new-session').addEventListener('click', async () => {
+async function newSessionFlow(message = 'Nova sessió preparada') {
   if (recording) stopRecording();
   if (currentAudio) {
     const playing = currentAudio;
@@ -471,11 +551,24 @@ $('new-session').addEventListener('click', async () => {
   busy = false;
   try {
     await createSession();
-    status('Nova sessió preparada', 'ready');
+    status(message, 'ready');
     setButtonState();
   } catch (error) {
     status(`Error: ${error.message}`);
   }
+}
+
+$('new-session').addEventListener('click', () => newSessionFlow());
+
+$('voice').addEventListener('change', changeVoice);
+$('only-female').addEventListener('change', () => populateVoices($('voice').value));
+$('engine').addEventListener('change', async () => {
+  const engineId = $('engine').value;
+  if (!sessionId || engineId === sessionEngineId) return;
+  await newSessionFlow('Motor canviat: nova sessió preparada');
+});
+$('role').addEventListener('change', () => {
+  $('hint').textContent = 'Rol canviat: prem «Nova sessió» per aplicar-lo.';
 });
 
 window.addEventListener('beforeunload', () => {
