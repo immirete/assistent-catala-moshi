@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Assistent de veu en català</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="shell">
+  <header class="topbar">
+    <div class="brand-mark">CA</div>
+    <div><h1>Assistent de veu</h1><p>Conversa en català · prototip per a Moshi</p></div>
+    <span id="status" class="status">Connectant…</span>
+  </header>
+
+  <section class="intro">
+    <h2>Parlem?</h2>
+    <p>Prem i mantén el botó mentre parles. Quan el deixis anar, l'assistent et respondrà.</p>
+  </section>
+
+  <section class="conversation panel" aria-label="Conversa">
+    <div id="messages" class="messages" aria-live="polite">
+      <div class="empty-state" id="empty">La conversa apareixerà aquí.<br>Prem el micròfon per començar.</div>
+    </div>
+    <div class="voice-controls">
+      <button id="talk" class="talk-button" type="button" disabled>
+        <span class="mic-icon" aria-hidden="true">●</span>
+        <span id="talk-label">Preparant micròfon…</span>
+      </button>
+      <p id="hint" class="hint">Quan l'assistent parli, prem el mateix botó per fer-lo callar.</p>
+    </div>
+  </section>
+
+  <section class="session-bar">
+    <span id="session-label">Sessió no iniciada</span>
+    <button id="new-session" class="text-button" type="button">Nova sessió</button>
+  </section>
+  <details class="tech-info">
+    <summary>Estat dels serveis</summary>
+    <pre id="diagnostics">Comprovant serveis…</pre>
+  </details>
+  <footer>Els àudios i les transcripcions es desen localment al servidor per preparar dades de conversa.</footer>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

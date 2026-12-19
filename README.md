@@ -1,0 +1,235 @@
+# Assistent de veu en català (push-to-talk)
+
+Prototip web local per conversar en català amb un assistent de veu i, alhora,
+generar material d'entrenament per a models de veu full-duplex (Moshi,
+LLaMA-Omni) o datasets transcrits a partir de podcasts.
+
+- **Navegador:** captura el micròfon amb `MediaRecorder` (push-to-talk; el botó
+  també interromp la reproducció de l'assistent).
+- **FastAPI:** coordina cada intervenció, manté l'historial de la sessió i
+  desa els àudios i transcripcions a `recordings/`.
+- **Faster-Whisper:** transcriu l'àudio de l'usuari en català (CPU o CUDA).
+- **Ollama:** genera la resposta amb un model local (p. ex. Salamandra 7B).
+- **Matxa TTS:** sintetitza la resposta en català. S'admeten dos protocols:
+  `projecte-aina/tts-api` (`/api/tts`, retorna WAV) i `matxa-web` local
+  (`/synthesize`, retorna un JSON amb el fitxer i es baixa de `/audio/<fitxer>`).
+
+Tot és 100 % local: cap àudio surt de la màquina.
+
+## Estat
+
+Verificat de punta a punta en local: gravació → Whisper `medium` (CUDA) →
+Salamandra 7B instruct (Ollama) → Matxa TTS (matxa-web) → WAV de resposta, amb
+exportació posterior al format de `moshi-finetune`.
+
+## Arquitectura
+
+```text
+Navegador (frontend/)
+   │  POST /api/turn  (webm/ogg/wav)
+   ▼
+FastAPI (backend/main.py)
+   ├─ STT   backend/services.py · faster-whisper  → text + WAV 16 kHz mono
+   ├─ LLM   Ollama /api/chat                      → resposta en català
+   ├─ TTS   adaptador tts-api | matxa-web         → WAV de l'assistent
+   └─ Disc  recordings/<session_id>/               → àudios, conversa i events
+        │
+        ▼
+Exportadors (scripts/export_moshi.py, backend/exporter.py)
+   └─ dataset Moshi: estèreo 24 kHz (Ch0=assistent, Ch1=usuari) + JSON
+      d'alineaments per paraula + train.jsonl
+```
+
+## Requisits
+
+- Linux amb Python 3.12 via [`uv`](https://docs.astral.sh/uv/) (l'instal·lador
+  l'instal·la si falta) i `ffmpeg`.
+- [Ollama](https://ollama.com/) en marxa amb un model en català (recomanat:
+  `hdnh2006/salamandra-7b-instruct`, quantització GGUF de
+  `BSC-LT/salamandra-7b-instruct`).
+- Un servidor TTS compatible: `projecte-aina/tts-api` o el Flask local de
+  Matxa (`~/matxa-tts/matxa-web.sh`, port 5001). Aquest projecte **no** instal·la
+  Matxa; el reutilitza per no barrejar dependències.
+- Opcional: GPU NVIDIA si vols Whisper en CUDA (`uv sync --extra cuda`).
+
+## Instal·lació ràpida
+
+```bash
+git clone https://github.com/immirete/assistent-catala-moshi.git
+cd assistent-catala-moshi
+chmod +x autoconfigurador.sh start.sh
+./autoconfigurador.sh
+```
+
+L'instal·lador:
+
+1. Instal·la les eines de sistema que falten (`ffmpeg`, `curl`, `git`).
+2. Instal·la `uv` i crea el `.venv` amb Python 3.12.
+3. Crea el `.env` a partir de `.env.example` i prefetcheja el model de Whisper.
+4. Detecta Ollama i el model Salamandra; si no respon o no hi és, ho indica.
+5. Detecta el servidor TTS (sondeja `5001/synthesize` i `8001/api/tts`).
+6. Si poses `WHISPER_DEVICE=cuda` al `.env` (o passes `--with-cuda`) instal·la
+   les llibreries CUDA al venv (`nvidia-cublas-cu12` + `nvidia-cudnn-cu12`,
+   ~1,3 GB).
+
+Ordres útils:
+
+```bash
+./autoconfigurador.sh --check              # diagnòstic d'eines, serveis i .env
+./autoconfigurador.sh --test               # pytest
+./autoconfigurador.sh --with-cuda          # força extra CUDA
+./autoconfigurador.sh --pull-model         # baixa Salamandra 7B (4,9 GB) i el configura
+./autoconfigurador.sh --pull-model NOM     # baixa un altre model d'Ollama
+```
+
+Abans d'arrencar, assegura't que els serveis externs estan en marxa:
+
+```bash
+ollama serve                               # o el servei que tinguis
+ollama list                                # ha d'aparèixer el model configurat
+~/matxa-tts/matxa-web.sh 5001              # si uses el Flask local de Matxa
+```
+
+## Execució
+
+```bash
+./start.sh
+```
+
+Obre `http://127.0.0.1:8000` i concedeix permís al micròfon. El servidor escolta
+només a localhost; per accedir-hi des d'un altre equip, fes un túnel SSH:
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
+```
+
+> Nota: els navegadors només permeten `getUserMedia` en orígens segurs
+> (`localhost` o HTTPS). Si l'obres per la IP de la xarxa, caldrà un túnel o
+> posar-hi HTTPS davant.
+
+## Configuració (`.env`)
+
+| Variable | Per defecte | Descripció |
+|---|---|---|
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | URL del servidor Ollama |
+| `OLLAMA_MODEL` | — | Model de chat (p. ex. `hdnh2006/salamandra-7b-instruct`) |
+| `MATXA_API_URL` | `http://127.0.0.1:5001/synthesize` | Endpoint TTS |
+| `MATXA_API_MODE` | `auto` | `auto` dedueix el protocol de la URL; `tts-api` o `matxa-web` per forçar-lo |
+| `MATXA_LANGUAGE` / `MATXA_VOICE` | `ca-es` / `elia` | Paràmetres del protocol `tts-api` |
+| `MATXA_SPEAKER_ID` | `2` | Veu (0-5) del mode `matxa-web` |
+| `MATXA_N_TIMESTEPS` | `20` | Passos de difusió (qualitat/velocitat) |
+| `MATXA_TEMPERATURE` / `MATXA_LENGTH_SCALE` | `0.7` / `1.0` | Expressivitat i velocitat |
+| `MATXA_TIMEOUT` | `120` | Temps màxim d'espera del TTS (s) |
+| `WHISPER_MODEL` | `base` | `tiny`…`large-v3` (recomanat `medium` a GPU) |
+| `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | `cpu` / `int8` | Per CUDA: `cuda` / `float16` |
+| `STT_LANGUAGE` | `ca` | Idioma forçat de Whisper |
+| `HOST` / `PORT` | `127.0.0.1` / `8000` | Servidor web |
+| `RECORDINGS_DIR` | `recordings` | Directori de gravacions |
+| `SYSTEM_PROMPT` | (català proper) | Prompt de sistema de l'assistent |
+
+### Models TTS suportats
+
+- **`tts-api`** (contracte de `projecte-aina/tts-api`):
+  `MATXA_API_URL=http://127.0.0.1:8001/api/tts`; s'hi envia `{"language",
+  "voice", "type": "text", "text"}` i retorna un WAV.
+- **`matxa-web`** (Flask local amb Matxa-TTS v2):
+  `MATXA_API_URL=http://127.0.0.1:5001/synthesize`; s'hi envia `text`,
+  `speaker_id`, `n_timesteps`, `temperature`, `length_scale` com a
+  form-data, retorna `{"filename": ...}` i el WAV es baixa de
+  `/audio/<filename>`.
+
+Amb `MATXA_API_MODE=auto`, una URL acabada en `/synthesize` usa `matxa-web` i
+qualsevol altra usa `tts-api`.
+
+## API
+
+| Mètode | Ruta | Descripció |
+|---|---|---|
+| `GET` | `/` | Interfície web |
+| `GET` | `/api/health` | Estat i configuració resolta (model, mode TTS, Whisper) |
+| `POST` | `/api/sessions` | Crea una sessió de gravació |
+| `POST` | `/api/turn` | `multipart`: `session_id`, `audio`, `recording_started_at`, `recording_ended_at` |
+| `POST` | `/api/sessions/{id}/events` | Registra events (interrupció, playback… ) |
+| `GET` | `/api/sessions/{id}` | `conversation.json` de la sessió |
+| `GET` | `/api/audio/{id}/assistant_XXXX.wav` | Àudio sintetitzat |
+| `GET` | `/docs` | Documentació OpenAPI |
+
+## Dades generades
+
+Cada sessió es desa a `recordings/<session_id>/`:
+
+```text
+metadata.json
+transcripts/conversation.json   # torns, textos, timestamps, events
+audio/
+  user_0001.wav                 # 16 kHz mono (canònic per ASR)
+  user_0001.webm                # original del navegador
+  assistant_0001.wav            # veu de Matxa (22.05 kHz)
+```
+
+## Exportació a dataset de Moshi
+
+```bash
+.venv/bin/python scripts/export_moshi.py \
+  --out ../moshiTraining/data/ptt_dataset \
+  --annotator-dir ~/annotator \
+  --whisper-model large-v3
+```
+
+Genera:
+
+```text
+data_stereo/<session_id>.wav   # estèreo 24 kHz: Ch0=assistent, Ch1=usuari
+data_stereo/<session_id>.json  # alignments [paraula, [t0, t1], "SPEAKER_MAIN"]
+train.jsonl                    # {"path": "data_stereo/x.wav", "duration": s}
+manifest.json                  # timeline de torns, durades i errors d'anotació
+```
+
+- Els JSON d'alineaments els produeix
+  [`whisper-annotator-ca`](https://github.com/immirete/whisper-annotator-ca)
+  (derivat d'`annotate.py` de `kyutai-labs/moshi-finetune`). Si no tens
+  l'anotador instal·lat, passa `--no-annotate` o `--annotator-dir`.
+- `moshi-finetune` només llegeix el text de Ch0 (`keep_main_only=True`), per això
+  l'anotador només transcriu el canal esquerre.
+- Abans d'anotar amb GPU, allibera VRAM (`ollama stop <model>`): l'anotador
+  carrega Whisper `large-v3` (l'exportador força `WHISPER_FP16=1`).
+- Els paths del JSONL són relatius al directori del dataset; executa
+  l'entrenament amb aquest directori com a directori de treball.
+
+## Llicències i privadesa
+
+- Les gravacions són veu de l'usuari i de veus TTS; abans d'entrenar o publicar
+  cal consentiment explícit i revisar les llicències dels models TTS/veus.
+- No barrejar dades de branques de llicència diferents (p. ex. CC0 vs CC BY-NC-SA)
+  en un mateix run d'entrenament.
+- Aquest codi es publica sota llicència MIT (vegeu `LICENSE`). L'anotador
+  extern és una obra derivada de `moshi-finetune` (Apache 2.0).
+
+## Desenvolupament
+
+```bash
+./autoconfigurador.sh --test
+```
+
+- `backend/` — FastAPI, configuració, serveis (STT/LLM/TTS), gravació, exportador.
+- `frontend/` — interfície push-to-talk (HTML/CSS/JS sense build).
+- `scripts/` — CLI d'exportació i utilitats.
+- `tests/` — pytest (sessions, adaptador TTS, exportador).
+- `docs/ROADMAP.md` — full de ruta: interrupcions, podcasts, LLaMA-Omni.
+
+## Limitacions conegudes
+
+- Un usuari i una sessió alhora; l'historial de conversa viu en memòria i es
+  perd en reiniciar (els fitxers es conserven).
+- Push-to-talk manual; no hi ha VAD permanent ni detecció automàtica de veu
+  mentre l'assistent parla. La interrupció és manual i queda registrada a
+  `events`.
+- Sense streaming: Whisper → Ollama → Matxa en sèrie.
+- Si Matxa falla, la resposta textual es mostra igualment.
+- No hi ha autenticació; mantén el servidor a localhost.
+- L'exportador Moshi reconstrueix una timeline seqüencial (torn usuari →
+  torn assistent, amb pauses fixes) a partir dels àudios desats; no reprodueix
+  el temps real entre torns ni el barge-in.
+- `annotate.py` de l'anotador afegeix 1 s de silenci als segments VAD: en àudios
+  de >10 s la primera paraula de cada segment pot portar un timestamp fins a
+  1 s massa aviat (la resta de paraules són correctes).
