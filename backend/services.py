@@ -64,6 +64,9 @@ def transcribe_audio(audio: bytes, suffix: str = ".webm") -> tuple[str, bytes]:
             compression_ratio_threshold=2.0,
         )
         transcript = " ".join(segment.text.strip() for segment in segments).strip()
+        if transcript:
+            # faster-whisper amb VAD pot perdre la majúscula inicial del primer segment
+            transcript = transcript[0].upper() + transcript[1:]
         if not transcript:
             raise ValueError("Whisper no ha detectat cap frase. Torna-ho a provar parlant una mica més.")
         return transcript, wav_bytes
