@@ -29,13 +29,18 @@ Tot és 100 % local: cap àudio surt de la màquina.
 
 ## Estat
 
-Verificat de punta a punta en local: gravació → Whisper `medium` (CUDA) →
-Salamandra 7B instruct (Ollama) → Matxa TTS (matxa-web) → WAV de resposta, amb
-exportació posterior al format de `moshi-finetune`.
+Verificat de punta a punta en local: gravació → Whisper `large-v3` (CUDA,
+faster-whisper) → Salamandra 7B instruct (Ollama) → Matxa TTS (matxa-web) →
+WAV de resposta, amb exportació posterior al format de `moshi-finetune`.
 
+- Torn en calent ~0,89 s amb Whisper `large-v3` (STT ~0,5-0,7 s + LLM 0,39 s +
+  TTS 0,17 s); amb `medium` eren ~0,54 s. Latència mesurable amb
+  `scripts/bench_latency.py`.
+- Mode mans lliures (VAD Silero al navegador) opcional amb llindar de silenci
+  configurable i barge-in; el push-to-talk continua sent el mode per defecte.
 - Salutació inicial de l'assistent en crear sessió (0,14 s de TTS en calent) i
-  escalfament automàtic de Whisper + Ollama (primer torn d'usuari en ~0,5 s en
-  lloc de ~2,9 s en fred).
+  escalfament automàtic de Whisper + Ollama (primer torn d'usuari sense càrrega
+  freda).
 - Interfície d'orbe HAL 9000 amb anells reactius al nivell de veu i colors per
   estat: blau (escolta), àmbar (pensa), vermell (parla).
 - Rols configurables a `roles.json` (per defecte, acompanyament a persones grans).
@@ -156,8 +161,8 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
 | `MATXA_API_URL` | `http://127.0.0.1:5001/synthesize` | Endpoint TTS |
 | `MATXA_API_MODE` | `auto` | `auto` dedueix el protocol de la URL; `tts-api` o `matxa-web` per forçar-lo |
 | `MATXA_LANGUAGE` / `MATXA_VOICE` | `ca-es` / `elia` | Paràmetres del protocol `tts-api` |
-| `MATXA_SPEAKER_ID` | `2` | Veu (0-5) del mode `matxa-web` |
-| `MATXA_N_TIMESTEPS` | `20` | Passos de difusió (qualitat/velocitat) |
+| `MATXA_SPEAKER_ID` | `3` | Veu (0-15) del mode `matxa-web` (3 = Elia, femenina central) |
+| `MATXA_N_TIMESTEPS` | `30` | Passos de difusió (qualitat/velocitat) |
 | `MATXA_TEMPERATURE` / `MATXA_LENGTH_SCALE` | `0.7` / `1.0` | Expressivitat i velocitat |
 | `MATXA_TIMEOUT` | `120` | Temps màxim d'espera del TTS (s) |
 | `WHISPER_MODEL` | `base` | `tiny`…`large-v3` (recomanat `large-v3` a GPU; `medium` per a proves ràpides) |
@@ -174,6 +179,11 @@ ssh -N -L 8000:127.0.0.1:8000 usuari@IP_SERVIDOR
   CM, Estel, Laura, Jordi). La UI les agrupa per gènere i té filtre «Només veus
   femenines»; la tria es desa a `localStorage` i es pot canviar en calent
   (afecta la següent resposta, queda a `conversation.json`).
+- **Atenció al mapping de veus:** el model card oficial de Matxa-TTS v2 no
+  coincideix amb els `speaker_id` reals dels ids 0-7 (estan emparellats al
+  revés). Verificat per F0: 0 Quim(M) / 1 Olga(F), 2 Grau(M) / 3 Elia(F),
+  4 Pere(M) / 5 Emma(F), 6 Lluc(M) / 7 Gina(F). `voices.json` ja ho té corregit;
+  no refiïs del card si regeneres el catàleg.
 - `engines`: motors TTS disponibles (mode `matxa-web` o `tts-api`, URL i
   model/vocoder informatius). Per afegir un motor nou n'hi ha prou amb tenir un
   altre servidor TTS en marxa i declarar-lo a `voices.json` (les seves veus
@@ -285,9 +295,13 @@ manifest.json                  # timeline de torns, durades i errors d'anotació
 
 - Un usuari i una sessió alhora; l'historial de conversa viu en memòria i es
   perd en reiniciar (els fitxers es conserven).
-- Push-to-talk manual; no hi ha VAD permanent ni detecció automàtica de veu
-  mentre l'assistent parla. La interrupció és manual i queda registrada a
-  `events`.
+- Push-to-talk manual per defecte; el VAD (Silero al navegador) és opcional i
+  s'activa amb el commutador «Mans lliures (VAD)». No hi ha VAD al servidor ni
+  detecció sempre-activa; amb altaveus oberts el barge-in pot autointerrompre's
+  per eco (usar auriculars).
+- El model de veu Matxa-TTS té llicència `custom-ro-nc-openrail-m` (només
+  recerca/no comercial): no barrejar les seves veus amb dades de la branca
+  comercial del TFG.
 - Sense streaming: Whisper → Ollama → Matxa en sèrie.
 - Si Matxa falla, la resposta textual es mostra igualment.
 - No hi ha autenticació; mantén el servidor a localhost.
